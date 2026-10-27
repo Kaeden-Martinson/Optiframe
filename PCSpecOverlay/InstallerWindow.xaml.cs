@@ -34,13 +34,14 @@ public partial class InstallerWindow : Window
                   "and the previous version is kept as a fallback. A running copy will be closed first (it puts back any changes it made).";
             Option1.Content = Wrapped("Start with Windows");
             Option1.IsChecked = installed is null || StartupTask.Status().Enabled;
-            Option2Row.Visibility = Visibility.Collapsed;
+            Option2.Content = Wrapped("Desktop shortcut");
+            Option2.IsChecked = installed is null || Installer.HasDesktopShortcut; // an update keeps the user's choice
             Primary.Content = installed is null ? "Install" : "Update";
         }
         else
         {
             Heading.Text = $"Uninstall {AppIdentity.ProductName}";
-            Intro.Text = "This removes the app, its Start menu shortcut, its Apps entry and Start with Windows.";
+            Intro.Text = "This removes the app, its shortcuts, its Apps entry and Start with Windows.";
             Option1.Content = Wrapped("Undo Windows changes the app made (power mode, browser graphics settings, Game Mode, …) — recommended");
             Option2.Content = Wrapped("Also delete my settings and gaming history");
             Primary.Content = "Uninstall";
@@ -68,7 +69,7 @@ public partial class InstallerWindow : Window
         bool ok;
         if (_mode == Mode.Install)
         {
-            var error = Installer.Install(Option1.IsChecked == true);
+            var error = Installer.Install(Option1.IsChecked == true, Option2.IsChecked == true);
             ok = error is null;
             report = ok ? [$"Installed. {AppIdentity.ProductName} is running — find it in the tray and in the Start menu."] : [error!];
         }

@@ -13,7 +13,7 @@ namespace PCSpecOverlay;
 /// Per-user install, update and uninstall — no administrator rights, no terminal.
 /// <list type="bullet">
 /// <item>Install/update: run the setup exe. It copies itself to %LocalAppData%\Programs\PCSpecOverlay,
-/// keeping the previous version as a fallback, adds a Start menu shortcut and an entry in
+/// keeping the previous version as a fallback, adds Start menu and (optionally) desktop shortcuts and an entry in
 /// Settings › Apps, and can turn on Start with Windows. Settings in %AppData% are untouched by updates.</item>
 /// <item>Uninstall: from Settings › Apps. Optionally undoes Windows changes the app made and deletes settings.
 /// Always removes the startup task, shortcut, uninstall entry and monitoring session.</item>
@@ -30,6 +30,13 @@ internal static class Installer
 
     private static string ShortcutPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppIdentity.ProductName}.lnk");
+
+    /// <summary>The user's own desktop (follows OneDrive folder redirection).</summary>
+    private static string DesktopShortcutPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppIdentity.ProductName}.lnk");
+
+    /// <summary>Whether the user currently has the desktop shortcut (an update keeps their choice).</summary>
+    public static bool HasDesktopShortcut => File.Exists(DesktopShortcutPath);
 
     public static string ExitEventName => ExitEvent + AppIdentity.Suffix;
 
@@ -71,7 +78,7 @@ internal static class Installer
     }
 
     /// <returns>Null on success, otherwise an error for the user.</returns>
-    public static string? Install(bool startWithWindows)
+    public static string? Install(bool startWithWindows, bool desktopShortcut)
     {
         var source = Environment.ProcessPath!;
         var dir = AppIdentity.InstallDirectory;
@@ -101,8 +108,10 @@ internal static class Installer
 
         try
         {
-            CreateShortcut(target);
+            CreateShortcut(ShortcutPath, target);
             DeleteLegacyShortcut();
+            if (desktopShortcut) CreateShortcut(DesktopShortcutPath, target);
+            else { try { File.Delete(DesktopShortcutPath); } catch { /* none */ } }
             using (var k = Registry.CurrentUser.CreateSubKey(UninstallKey))
             {
                 k.SetValue("DisplayName", AppIdentity.ProductName);
@@ -119,7 +128,7 @@ internal static class Installer
         catch (Exception e)
         {
             Log.Error("Install", "Creating the shortcut or Apps entry failed", e);
-            return $"The app was copied, but the Start menu shortcut or Apps entry couldn't be created: {e.Message}";
+            return $"The app was copied, but a shortcut or the Apps entry couldn't be created: {e.Message}";
         }
 
         // The installed copy registers its own startup task (so the task points at it), then keeps running
@@ -141,6 +150,7 @@ internal static class Installer
 
         try { TraceEventSession.GetActiveSession(FpsMonitor.SessionName)?.Stop(); } catch { /* not running */ }
         try { File.Delete(ShortcutPath); } catch { /* already gone */ }
+        try { File.Delete(DesktopShortcutPath); } catch { /* already gone */ }
         DeleteLegacyShortcut();
         try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false); } catch { /* already gone */ }
 
@@ -159,7 +169,7 @@ internal static class Installer
         Process.Start(new ProcessStartInfo("powershell.exe",
             $"-NoProfile -NonInteractive -WindowStyle Hidden -Command \"{script}\"")
         { CreateNoWindow = true, UseShellExecute = false });
-        report.Add("Removed the app, its Start menu shortcut and its Apps entry.");
+        report.Add("Removed the app, its shortcuts and its Apps entry.");
         return report;
     }
 
@@ -186,13 +196,13 @@ internal static class Installer
         catch { /* not there */ }
     }
 
-    private static void CreateShortcut(string target)
+    private static void CreateShortcut(string path, string target)
     {
         var shellType = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("Windows Script Host is unavailable");
         dynamic shell = Activator.CreateInstance(shellType)!;
         try
         {
-            var link = shell.CreateShortcut(ShortcutPath);
+            var link = shell.CreateShortcut(path);
             link.TargetPath = target;
             link.WorkingDirectory = Path.GetDirectoryName(target);
             link.Description = "Performance overlay and optimizer";

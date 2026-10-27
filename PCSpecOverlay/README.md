@@ -12,10 +12,10 @@ Everything it changes is recorded, reversible, and never overwrites a choice you
 ## Install
 
 1. Run **`Optiframe-Setup-<version>.exe`**.
-2. Choose whether it should start with Windows, then **Install**.
+2. Choose whether it should start with Windows and add a desktop shortcut (both on by default), then **Install**.
 
 It installs for your account only (`%LocalAppData%\Programs\PCSpecOverlay`), needs no administrator
-rights, and adds a Start menu shortcut and an entry in **Settings › Apps**.
+rights, and adds a Start menu shortcut, a desktop shortcut if you chose one, and an entry in **Settings › Apps**.
 
 **Requirements:** Windows 10 or 11 (64-bit) and the **.NET 8 Desktop Runtime**. If the runtime is
 missing, Windows offers to download it from Microsoft the first time you start the app.

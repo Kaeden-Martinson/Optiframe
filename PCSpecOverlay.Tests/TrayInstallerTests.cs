@@ -264,3 +264,25 @@ public class NoPopupTests
         Assert.DoesNotContain("event Action<AlertMessage>", engine);
     }
 }
+
+public class DesktopShortcutTests
+{
+    private static readonly string Installer = File.ReadAllText(SourceFiles.Path("PCSpecOverlay/Installer.cs"));
+    private static readonly string Window = File.ReadAllText(SourceFiles.Path("PCSpecOverlay/InstallerWindow.xaml.cs"));
+
+    [Fact]
+    public void Install_offers_a_desktop_shortcut_switch_on_by_default()
+    {
+        Assert.Contains("Option2.Content = Wrapped(\"Desktop shortcut\")", Window);
+        Assert.Contains("Option2.IsChecked = installed is null || Installer.HasDesktopShortcut", Window);
+        Assert.Contains("Installer.Install(Option1.IsChecked == true, Option2.IsChecked == true)", Window);
+    }
+
+    [Fact]
+    public void The_installer_creates_it_on_the_users_desktop_and_uninstall_removes_it()
+    {
+        Assert.Contains("public static string? Install(bool startWithWindows, bool desktopShortcut)", Installer);
+        Assert.Contains("Environment.SpecialFolder.DesktopDirectory", Installer);
+        Assert.Contains("File.Delete(DesktopShortcutPath)", Installer);
+    }
+}
