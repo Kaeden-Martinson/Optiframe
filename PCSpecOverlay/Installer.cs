@@ -35,6 +35,9 @@ internal static class Installer
     private static string DesktopShortcutPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppIdentity.ProductName}.lnk");
 
+    /// <summary>Whether the user currently has the desktop shortcut (an update keeps their choice).</summary>
+    public static bool HasDesktopShortcut => File.Exists(DesktopShortcutPath);
+
     public static string ExitEventName => ExitEvent + AppIdentity.Suffix;
 
     /// <returns>True if this run was an install/uninstall and the app should exit afterwards.</returns>

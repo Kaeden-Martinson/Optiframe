@@ -35,7 +35,7 @@ public partial class InstallerWindow : Window
             Option1.Content = Wrapped("Start with Windows");
             Option1.IsChecked = installed is null || StartupTask.Status().Enabled;
             Option2.Content = Wrapped("Desktop shortcut");
-            Option2.IsChecked = true;
+            Option2.IsChecked = installed is null || Installer.HasDesktopShortcut; // an update keeps the user's choice
             Primary.Content = installed is null ? "Install" : "Update";
         }
         else

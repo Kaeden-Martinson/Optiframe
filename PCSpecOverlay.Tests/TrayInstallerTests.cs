@@ -274,7 +274,7 @@ public class DesktopShortcutTests
     public void Install_offers_a_desktop_shortcut_switch_on_by_default()
     {
         Assert.Contains("Option2.Content = Wrapped(\"Desktop shortcut\")", Window);
-        Assert.Contains("Option2.IsChecked = true", Window);
+        Assert.Contains("Option2.IsChecked = installed is null || Installer.HasDesktopShortcut", Window);
         Assert.Contains("Installer.Install(Option1.IsChecked == true, Option2.IsChecked == true)", Window);
     }
 
