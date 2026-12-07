@@ -128,6 +128,10 @@ public sealed class Settings
     public bool CheckForUpdates { get; set; } = true;
     public int HistoryRetentionDays { get; set; } = 14;
 
+    // Stats feed
+    /// <summary>Serve read-only PC stats on 127.0.0.1 (for the Hub app). Off unless you turn it on.</summary>
+    public bool StatsFeed { get; set; }
+
     // Appearance
     /// <summary>Control-center theme: Light, Dark, or MatchWindows (follows the Windows app setting).</summary>
     public string Appearance { get; set; } = MatchWindows;

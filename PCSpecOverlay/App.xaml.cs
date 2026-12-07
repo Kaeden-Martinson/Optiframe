@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using PCSpecOverlay.Core;
 using PCSpecOverlay.Monitors;
+using PCSpecOverlay.Optimizer;
 
 namespace PCSpecOverlay;
 
@@ -112,6 +113,7 @@ public partial class App : Application
         if (e.Args.Contains("--startup-on", StringComparer.OrdinalIgnoreCase) && StartupTask.SetEnabled(true) is { } startupError)
             Log.Warn("Startup", $"Start with Windows: {startupError}");
         StartupTask.RepairIfMoved();
+        ApplyStatsFeed();
         // Recovery mode and settings restored from the last run are already in the log (Engine), and recovery
         // mode also shows on the Overview banner.
     }
@@ -142,11 +144,89 @@ public partial class App : Application
     private void UpdateStats()
     {
         // Sensors are only read when something uses them, so a hidden overlay costs nothing
-        var needed = _overlay.IsVisible || _controlCenter != null || _engine.Gaming.Active;
+        var needed = _overlay.IsVisible || _controlCenter != null || _engine.Gaming.Active || FeedBeingRead;
         if (!needed) return;
         _engine.SampleStats();
         _history.Record(_engine.Latest, _engine.Game?.Label);
         _statsChanged = true;
+        if (_feed != null) RebuildFeedSnapshot();
+    }
+
+    // ---- stats feed (read-only, loopback; see StatsFeedServer) ----
+
+    private static readonly TimeSpan FeedActiveFor = TimeSpan.FromSeconds(30);
+    private StatsFeedServer? _feed;
+    private ProcessSampler? _feedSampler;
+    private DispatcherTimer? _feedSamplerTimer;
+    private List<AppUsage> _feedApps = [];
+    private bool _feedSampling;
+    private volatile string _feedJson = "{}";
+
+    /// <summary>Why the stats feed isn't running although it is switched on (null when fine or off).</summary>
+    public string? StatsFeedError { get; private set; }
+    public bool StatsFeedRunning => _feed != null;
+
+    /// <summary>The feed was fetched recently, so someone is looking: sensors and apps are sampled only then.</summary>
+    private bool FeedBeingRead => _feed is { } f && DateTime.UtcNow - f.LastRead < FeedActiveFor;
+
+    /// <summary>Starts or stops the stats feed to match Settings.StatsFeed. A start failure is logged and kept in StatsFeedError.</summary>
+    public void ApplyStatsFeed()
+    {
+        if (!Settings.StatsFeed)
+        {
+            StopStatsFeed();
+            StatsFeedError = null;
+            return;
+        }
+        if (_feed != null) return;
+
+        var server = new StatsFeedServer(StatsFeed.Port, () => _feedJson);
+        if (!server.Start(out var error))
+        {
+            server.Dispose();
+            StatsFeedError = error;
+            Log.Warn("StatsFeed", $"{error}. The stats feed stays off; Optiframe keeps working.");
+            return;
+        }
+        _feed = server;
+        StatsFeedError = null;
+        _engine.SampleStats(); // so the first request has real readings
+        RebuildFeedSnapshot();
+        _feedSamplerTimer = StartTimer(TimeSpan.FromSeconds(2), SampleFeedApps);
+        Log.Info("StatsFeed", $"Serving read-only stats on 127.0.0.1:{server.BoundPort}");
+    }
+
+    private void StopStatsFeed()
+    {
+        if (_feed == null) return;
+        if (_feedSamplerTimer != null) { _feedSamplerTimer.Stop(); _timers.Remove(_feedSamplerTimer); _feedSamplerTimer = null; }
+        _feed.Dispose();
+        _feed = null;
+        _feedSampler = null;
+        _feedApps = [];
+        Log.Info("StatsFeed", "Stats feed stopped");
+    }
+
+    private void RebuildFeedSnapshot() =>
+        _feedJson = StatsFeed.ToJson(_engine.Latest, Settings, _feedApps, Installer.Version, DateTime.UtcNow, _engine.Gpu?.Name);
+
+    /// <summary>Every 2 s, but only while the feed is being read; otherwise the last sample stays.</summary>
+    private void SampleFeedApps()
+    {
+        if (!FeedBeingRead) { _feedSampler = null; return; } // a new sampler later, so its first interval is short
+        if (_feedSampler is null) { _feedSampler = new ProcessSampler(); return; }
+        if (_feedSampling) return;
+        _feedSampling = true;
+        var sampler = _feedSampler;
+        Task.Run(() => StatsFeed.TopApps(sampler.Sample())).ContinueWith(t =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                _feedSampling = false;
+                if (t.IsCompletedSuccessfully) _feedApps = t.Result;
+                else Log.Warn("StatsFeed", $"App sampling failed: {t.Exception?.GetBaseException().Message}");
+            });
+        });
     }
 
     private void UpdateGaming()
@@ -254,6 +334,7 @@ public partial class App : Application
         if (!_engine.OptimizationsPaused && !_engine.RecoveryMode && !_engine.Gaming.Active)
             _engine.Boost.SetEnabled(Settings.GameBoost);
         _theme.Apply(Settings.Appearance);
+        ApplyStatsFeed();
     }
 
     /// <summary>Restores default preferences. Your games list and lowered-apps list are kept.</summary>
@@ -351,6 +432,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         foreach (var t in _timers) t.Stop();
+        StopStatsFeed();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged;
         _theme?.Dispose();
         if (_engine != null)
