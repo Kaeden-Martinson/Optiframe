@@ -223,6 +223,16 @@ public partial class ControlCenterWindow : Window
             PanelCard.IsChecked = _settings.Layout == Settings.Expanded;
         });
         RefreshPreview();
+        ShowStatsFeedStatus();
+    }
+
+    /// <summary>The Project Hub switch follows the setting (it can be turned on from outside, e.g. by --stats-feed) and shows why the feed isn't running.</summary>
+    internal void ShowStatsFeedStatus()
+    {
+        Quietly(() => StatsFeedSwitch.IsChecked = _settings.StatsFeed);
+        var error = _settings.StatsFeed ? _app.StatsFeedError : null;
+        StatsFeedNote.Text = error is null ? "" : $"{error}. The stats feed stays off until it is free.";
+        StatsFeedNote.Visibility = error is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>The tab-bar switch and the Appearance segments both land here; the switch picks Light or Dark outright.</summary>
@@ -283,6 +293,7 @@ public partial class ControlCenterWindow : Window
     private void RefreshSlow()
     {
         ShowOverlay.IsChecked = _app.OverlayVisible;
+        ShowStatsFeedStatus();
         Quietly(() =>
         {
             StripCard.IsChecked = _settings.Layout == Settings.Compact;

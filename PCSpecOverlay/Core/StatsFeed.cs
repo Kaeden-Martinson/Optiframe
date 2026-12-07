@@ -19,7 +19,7 @@ public static class StatsFeed
     public static int Port => AppIdentity.Suffix == "-Dev" ? 47401 : DefaultPort;
 
     internal static string ToJson(Telemetry t, Settings s, IReadOnlyList<AppUsage>? apps, string version, DateTime now,
-        string? gpuName = null)
+        string? gpuName = null, string? fpsApp = null)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -39,7 +39,7 @@ public static class StatsFeed
             var g = t.Gpu;
             w.WriteStartObject("gpu");
             w.WriteString("status", StatusName(g.Status));
-            if (g.Status == GpuStatus.Ok && !string.IsNullOrEmpty(gpuName)) w.WriteString("name", gpuName); else w.WriteNull("name");
+            if (!string.IsNullOrEmpty(gpuName)) w.WriteString("name", gpuName); else w.WriteNull("name");
             Num(w, "loadPct", g.Load, 0);
             Num(w, "tempC", g.TempC, 0);
             Num(w, "vramUsedGb", g.VramUsed is { } u ? u / Gb : null, 2);
@@ -64,7 +64,7 @@ public static class StatsFeed
                 Num(w, "value", f.Fps, 1);
                 Num(w, "onePercentLow", f.OnePercentLow, 1);
                 Num(w, "frameTimeMs", f.FrameTimeMs, 1);
-                w.WriteNull("app");
+                if (!string.IsNullOrEmpty(fpsApp)) w.WriteString("app", fpsApp); else w.WriteNull("app");
                 w.WriteEndObject();
             }
             else w.WriteNull("fps");
@@ -86,15 +86,15 @@ public static class StatsFeed
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    /// <summary>The union of the busiest apps by CPU, by GPU and by RAM (at most 3 x perKind rows, no duplicates).</summary>
+    /// <summary>The union of the busiest apps by CPU, by GPU and by RAM (at most 3 x perKind rows, no duplicates). Apps using no CPU or GPU don't count in those two rankings.</summary>
     public static List<AppUsage> TopApps(IEnumerable<AppUsage> all, int perKind = 10)
     {
         var list = all.ToList();
         var picked = new Dictionary<string, AppUsage>(StringComparer.OrdinalIgnoreCase);
         foreach (var ranking in new[]
         {
-            list.OrderByDescending(a => a.CpuPercent),
-            list.OrderByDescending(a => a.GpuPercent),
+            list.Where(a => a.CpuPercent > 0).OrderByDescending(a => a.CpuPercent), // zero-use rows would only pad the list
+            list.Where(a => a.GpuPercent > 0).OrderByDescending(a => a.GpuPercent),
             list.OrderByDescending(a => a.RamMb),
         })
             foreach (var a in ranking.Take(perKind)) picked.TryAdd(a.Name, a);

@@ -58,6 +58,29 @@ public class StatsFeedTests
         Assert.Equal(0, r.GetProperty("apps").GetArrayLength());
     }
 
+    [Fact]
+    public void Fps_app_is_the_game_label_when_known()
+    {
+        var t = Sample(fps: new FpsSample(144, 6.9, 110));
+        var named = Parse(StatsFeed.ToJson(t, new Settings(), null, "2.2.0", Now, null, "Cyberpunk 2077"));
+        Assert.Equal("Cyberpunk 2077", named.GetProperty("fps").GetProperty("app").GetString());
+        var unknown = Parse(StatsFeed.ToJson(t, new Settings(), null, "2.2.0", Now));
+        Assert.Equal(JsonValueKind.Null, unknown.GetProperty("fps").GetProperty("app").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(GpuStatus.Ok)]
+    [InlineData(GpuStatus.Sleeping)]
+    [InlineData(GpuStatus.Unavailable)]
+    public void Gpu_name_is_written_whenever_known(GpuStatus status)
+    {
+        var t = new Telemetry { Gpu = GpuSample.Of(status) };
+        var r = Parse(StatsFeed.ToJson(t, new Settings(), null, "2.2.0", Now, "NVIDIA GeForce RTX 4070"));
+        Assert.Equal("NVIDIA GeForce RTX 4070", r.GetProperty("gpu").GetProperty("name").GetString());
+        var none = Parse(StatsFeed.ToJson(t, new Settings(), null, "2.2.0", Now));
+        Assert.Equal(JsonValueKind.Null, none.GetProperty("gpu").GetProperty("name").ValueKind);
+    }
+
     [Theory]
     [InlineData(GpuStatus.Ok, "ok")]
     [InlineData(GpuStatus.NotPresent, "notPresent")]
@@ -94,6 +117,31 @@ public class StatsFeedTests
         Assert.Equal(top.Count, top.Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.Contains(top, a => a.Name == "app39"); // top CPU
         Assert.Contains(top, a => a.Name == "app0");  // top GPU
+    }
+
+    [Fact]
+    public void TopApps_cpu_and_gpu_rankings_skip_zero_use_rows()
+    {
+        var all = new List<AppUsage>
+        {
+            new("idle_low_ram", 0, 0, 5, 1), // first in the list, so a zero-padded ranking would pick it
+            new("busy", 12, 0, 10, 1),
+            new("gpuonly", 0, 30, 20, 1),
+            new("idle_big_ram_a", 0, 0, 500, 1),
+            new("idle_big_ram_b", 0, 0, 400, 1),
+        };
+        var names = StatsFeed.TopApps(all, perKind: 3).Select(a => a.Name).ToList();
+        Assert.DoesNotContain("idle_low_ram", names);
+        Assert.Contains("busy", names);
+        Assert.Contains("gpuonly", names);
+        Assert.Contains("idle_big_ram_a", names); // still listed by the RAM ranking
+    }
+
+    [Fact]
+    public void TopApps_ram_ranking_keeps_zero_cpu_rows()
+    {
+        var top = StatsFeed.TopApps([new AppUsage("a", 0, 0, 500, 1), new AppUsage("b", 0, 0, 400, 1)], perKind: 10);
+        Assert.Equal(2, top.Count);
     }
 
     // ---- server ----
@@ -152,7 +200,7 @@ public class StatsFeedTests
             var (head, body) = await Request(server.BoundPort, Get("/stats", host));
             Assert.StartsWith("HTTP/1.1 403", head);
             Assert.DoesNotContain("Access-Control", head, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("ok", body);
+            Assert.Equal("Forbidden", body);
         }
         Assert.Equal(before, server.LastRead);
     }

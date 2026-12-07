@@ -12,10 +12,9 @@ namespace PCSpecOverlay;
 public partial class App : Application
 {
     private const int HotkeyId = 0x5043;
-    private const string OpenControlCenterEvent = @"Local\PCSpecOverlay.OpenOptimizer";
 
     private Mutex? _singleInstance;
-    private EventWaitHandle? _openControlCenter, _exitRequest;
+    private EventWaitHandle? _openControlCenter, _showOverlay, _enableStatsFeed, _exitRequest;
     private Engine _engine = null!;
     private ThemeManager _theme = null!;
     private OverlayWindow _overlay = null!;
@@ -47,8 +46,9 @@ public partial class App : Application
         catch (AbandonedMutexException) { owned = true; } // previous instance crashed
         if (!owned)
         {
-            // Already running: launching again opens the control center in the running instance
-            if (EventWaitHandle.TryOpenExisting(OpenControlCenterEvent + AppIdentity.Suffix, out var open)) using (open) open.Set();
+            // Already running: launching again asks the running instance to do what the switch says
+            // (no switch: open the control center; --stats-feed; --show-overlay)
+            SharedEvents.Signal(SharedEvents.SwitchEvent(e.Args));
             _singleInstance = null;
             Shutdown();
             return;
@@ -60,9 +60,10 @@ public partial class App : Application
             args.Handled = true; // keep running; the error is visible in Diagnostics
         };
 
-        _openControlCenter = new EventWaitHandle(false, EventResetMode.AutoReset, OpenControlCenterEvent + AppIdentity.Suffix);
-        ThreadPool.RegisterWaitForSingleObject(_openControlCenter,
-            (_, _) => Dispatcher.BeginInvoke(OpenControlCenter), null, Timeout.Infinite, executeOnlyOnce: false);
+        // Created with an ACL that lets a non-elevated process of this user (Project Hub) set them even if this copy is elevated
+        _openControlCenter = ListenFor(SharedEvents.OpenOptimizer, OpenControlCenter);
+        _showOverlay = ListenFor(SharedEvents.ShowOverlay, ToggleOverlay); // the same as the hotkey
+        _enableStatsFeed = ListenFor(SharedEvents.EnableStatsFeed, EnableStatsFeed);
         // The installer asks a running copy to exit (cleanly, restoring what it changed) before replacing it
         _exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, Installer.ExitEventName);
         ThreadPool.RegisterWaitForSingleObject(_exitRequest,
@@ -113,9 +114,41 @@ public partial class App : Application
         if (e.Args.Contains("--startup-on", StringComparer.OrdinalIgnoreCase) && StartupTask.SetEnabled(true) is { } startupError)
             Log.Warn("Startup", $"Start with Windows: {startupError}");
         StartupTask.RepairIfMoved();
+        // Switches given to the first copy: --stats-feed turns the feed on (and keeps it on), --show-overlay shows the overlay
+        if (e.Args.Contains("--stats-feed", StringComparer.OrdinalIgnoreCase) && !Settings.StatsFeed)
+        {
+            Settings.StatsFeed = true;
+            Settings.Save();
+        }
         ApplyStatsFeed();
+        if (e.Args.Contains("--show-overlay", StringComparer.OrdinalIgnoreCase) && !_overlay.IsVisible) ToggleOverlay();
         // Recovery mode and settings restored from the last run are already in the log (Engine), and recovery
         // mode also shows on the Overview banner.
+    }
+
+    /// <summary>Creates a shared event and runs <paramref name="action"/> on the UI thread each time another process sets it.</summary>
+    private EventWaitHandle ListenFor(string name, Action action)
+    {
+        var handle = SharedEvents.Create(name);
+        ThreadPool.RegisterWaitForSingleObject(handle,
+            (_, _) => Dispatcher.BeginInvoke(() =>
+            {
+                try { action(); }
+                catch (Exception ex) { Log.Error("App", $"Handling {name} failed", ex); }
+            }), null, Timeout.Infinite, executeOnlyOnce: false);
+        return handle;
+    }
+
+    /// <summary>Another process (Project Hub, or a second launch with --stats-feed) asks for the stats feed to be on.</summary>
+    private void EnableStatsFeed()
+    {
+        if (!Settings.StatsFeed)
+        {
+            Settings.StatsFeed = true;
+            SaveSettings(); // saves, then starts the server
+        }
+        else ApplyStatsFeed(); // already on, but maybe stopped by a busy port: try again
+        _controlCenter?.ShowStatsFeedStatus();
     }
 
     private void OnDisplaysChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(_overlay.Reposition);
@@ -160,6 +193,8 @@ public partial class App : Application
     private DispatcherTimer? _feedSamplerTimer;
     private List<AppUsage> _feedApps = [];
     private bool _feedSampling;
+    private int _feedGeneration; // bumped when the feed stops, so a sample that finishes later is dropped
+    private string? _loggedFeedError;
     private volatile string _feedJson = "{}";
 
     /// <summary>Why the stats feed isn't running although it is switched on (null when fine or off).</summary>
@@ -176,6 +211,7 @@ public partial class App : Application
         {
             StopStatsFeed();
             StatsFeedError = null;
+            _loggedFeedError = null;
             return;
         }
         if (_feed != null) return;
@@ -185,11 +221,14 @@ public partial class App : Application
         {
             server.Dispose();
             StatsFeedError = error;
-            Log.Warn("StatsFeed", $"{error}. The stats feed stays off; Optiframe keeps working.");
+            // Every settings save retries, so say it once per distinct problem
+            if (error != _loggedFeedError) Log.Warn("StatsFeed", $"{error}. The stats feed stays off; Optiframe keeps working.");
+            _loggedFeedError = error;
             return;
         }
         _feed = server;
         StatsFeedError = null;
+        _loggedFeedError = null;
         _engine.SampleStats(); // so the first request has real readings
         RebuildFeedSnapshot();
         _feedSamplerTimer = StartTimer(TimeSpan.FromSeconds(2), SampleFeedApps);
@@ -202,13 +241,15 @@ public partial class App : Application
         if (_feedSamplerTimer != null) { _feedSamplerTimer.Stop(); _timers.Remove(_feedSamplerTimer); _feedSamplerTimer = null; }
         _feed.Dispose();
         _feed = null;
+        _feedGeneration++;
+        _feedSampling = false;
         _feedSampler = null;
         _feedApps = [];
         Log.Info("StatsFeed", "Stats feed stopped");
     }
 
     private void RebuildFeedSnapshot() =>
-        _feedJson = StatsFeed.ToJson(_engine.Latest, Settings, _feedApps, Installer.Version, DateTime.UtcNow, _engine.Gpu?.Name);
+        _feedJson = StatsFeed.ToJson(_engine.Latest, Settings, _feedApps, Installer.Version, DateTime.UtcNow, _engine.Gpu?.Name, _engine.Game?.Label);
 
     /// <summary>Every 2 s, but only while the feed is being read; otherwise the last sample stays.</summary>
     private void SampleFeedApps()
@@ -218,10 +259,12 @@ public partial class App : Application
         if (_feedSampling) return;
         _feedSampling = true;
         var sampler = _feedSampler;
+        var generation = _feedGeneration;
         Task.Run(() => StatsFeed.TopApps(sampler.Sample())).ContinueWith(t =>
         {
             Dispatcher.BeginInvoke(() =>
             {
+                if (generation != _feedGeneration || _feed == null) return; // the feed was stopped meanwhile
                 _feedSampling = false;
                 if (t.IsCompletedSuccessfully) _feedApps = t.Result;
                 else Log.Warn("StatsFeed", $"App sampling failed: {t.Exception?.GetBaseException().Message}");
