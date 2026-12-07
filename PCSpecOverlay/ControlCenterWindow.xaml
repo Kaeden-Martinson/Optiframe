@@ -876,13 +876,16 @@
                                     </CheckBox>
                                 </Border>
                                 <Border Style="{StaticResource LedgerRow}">
-                                    <CheckBox x:Name="StatsFeedSwitch" Style="{StaticResource Switch}" IsChecked="{Binding StatsFeed}">
-                                        <StackPanel>
-                                            <TextBlock Text="Live stats for Project Hub" FontSize="13" />
-                                            <TextBlock Style="{StaticResource Body}" Text="Lets Project Hub on this PC read your CPU, GPU, memory and FPS readings and the busiest apps. Read-only, answers only on this PC, nothing is uploaded." />
-                                            <TextBlock x:Name="StatsFeedNote" Style="{StaticResource Body}" Visibility="Collapsed" Foreground="{DynamicResource Signal}" />
-                                        </StackPanel>
-                                    </CheckBox>
+                                    <StackPanel>
+                                        <CheckBox x:Name="StatsFeedSwitch" Style="{StaticResource Switch}" IsChecked="{Binding StatsFeed}">
+                                            <StackPanel>
+                                                <TextBlock Text="Live stats for Project Hub" FontSize="13" />
+                                                <TextBlock Style="{StaticResource Body}" Text="Lets Project Hub on this PC read your CPU, GPU, memory and FPS readings and the busiest apps. Read-only, answers only on this PC, nothing is uploaded." />
+                                            </StackPanel>
+                                        </CheckBox>
+                                        <!-- outside the CheckBox, so clicking the warning doesn't flip the switch -->
+                                        <TextBlock x:Name="StatsFeedNote" Style="{StaticResource Body}" Visibility="Collapsed" Foreground="{DynamicResource Signal}" />
+                                    </StackPanel>
                                 </Border>
                             </StackPanel>
                         </Border>

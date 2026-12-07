@@ -41,7 +41,10 @@ public static class SharedEvents
             var attributes = new SecurityAttributes { Length = Marshal.SizeOf<SecurityAttributes>(), Descriptor = descriptor };
             var handle = CreateEventExW(ref attributes, baseName + AppIdentity.Suffix, 0, EventAllAccess);
             if (handle.IsInvalid) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            return new EventWaitHandle(false, EventResetMode.AutoReset) { SafeWaitHandle = handle };
+            var result = new EventWaitHandle(false, EventResetMode.AutoReset); // the constructor makes its own unnamed event
+            result.SafeWaitHandle.Dispose(); // release that placeholder now instead of waiting for GC
+            result.SafeWaitHandle = handle;
+            return result;
         }
         finally { LocalFree(descriptor); }
     }
@@ -60,11 +63,15 @@ public static class SharedEvents
     [DllImport("kernel32.dll")]
     private static extern IntPtr LocalFree(IntPtr memory);
 
-    /// <summary>Sets the event if a running copy has created it; false when none has.</summary>
+    /// <summary>Sets the event if a running copy has created it; false when none has or this caller may not set it.</summary>
     public static bool Signal(string baseName)
     {
         // Only the right to set it: the least this caller needs
-        if (!EventWaitHandleAcl.TryOpenExisting(baseName + AppIdentity.Suffix, EventWaitHandleRights.Modify, out var handle)) return false;
-        using (handle) return handle.Set();
+        try
+        {
+            if (!EventWaitHandleAcl.TryOpenExisting(baseName + AppIdentity.Suffix, EventWaitHandleRights.Modify, out var handle)) return false;
+            using (handle) return handle.Set();
+        }
+        catch (UnauthorizedAccessException) { return false; } // exists, but this caller may not set it
     }
 }

@@ -35,7 +35,7 @@ public class SharedEventsTests
         var name = UniqueName();
         using var handle = SharedEvents.Create(name);
         var me = WindowsIdentity.GetCurrent().User!;
-        var rules = handle.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier))
+        var rules = handle.GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier))
             .Cast<EventWaitHandleAccessRule>()
             .Where(r => r.AccessControlType == AccessControlType.Allow && r.IdentityReference.Equals(me))
             .ToList();
@@ -50,7 +50,7 @@ public class SharedEventsTests
     {
         using var handle = SharedEvents.Create(UniqueName());
         var me = WindowsIdentity.GetCurrent().User!;
-        var others = handle.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier))
+        var others = handle.GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier))
             .Cast<EventWaitHandleAccessRule>()
             .Where(r => !r.IdentityReference.Equals(me));
         Assert.Empty(others);

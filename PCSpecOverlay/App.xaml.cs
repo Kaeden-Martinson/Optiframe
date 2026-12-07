@@ -62,7 +62,7 @@ public partial class App : Application
 
         // Created with an ACL that lets a non-elevated process of this user (Project Hub) set them even if this copy is elevated
         _openControlCenter = ListenFor(SharedEvents.OpenOptimizer, OpenControlCenter);
-        _showOverlay = ListenFor(SharedEvents.ShowOverlay, ToggleOverlay); // the same as the hotkey
+        _showOverlay = ListenFor(SharedEvents.ShowOverlay, ShowOverlayIfHidden); // only ever shows
         _enableStatsFeed = ListenFor(SharedEvents.EnableStatsFeed, EnableStatsFeed);
         // The installer asks a running copy to exit (cleanly, restoring what it changed) before replacing it
         _exitRequest = new EventWaitHandle(false, EventResetMode.AutoReset, Installer.ExitEventName);
@@ -121,7 +121,7 @@ public partial class App : Application
             Settings.Save();
         }
         ApplyStatsFeed();
-        if (e.Args.Contains("--show-overlay", StringComparer.OrdinalIgnoreCase) && !_overlay.IsVisible) ToggleOverlay();
+        if (e.Args.Contains("--show-overlay", StringComparer.OrdinalIgnoreCase) ) ShowOverlayIfHidden();
         // Recovery mode and settings restored from the last run are already in the log (Engine), and recovery
         // mode also shows on the Overview banner.
     }
@@ -148,7 +148,6 @@ public partial class App : Application
             SaveSettings(); // saves, then starts the server
         }
         else ApplyStatsFeed(); // already on, but maybe stopped by a busy port: try again
-        _controlCenter?.ShowStatsFeedStatus();
     }
 
     private void OnDisplaysChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(_overlay.Reposition);
@@ -206,6 +205,12 @@ public partial class App : Application
 
     /// <summary>Starts or stops the stats feed to match Settings.StatsFeed. A start failure is logged and kept in StatsFeedError.</summary>
     public void ApplyStatsFeed()
+    {
+        StartOrStopStatsFeed();
+        _controlCenter?.ShowStatsFeedStatus(); // its switch and port-in-use note follow, whoever asked (switch, event, startup, save)
+    }
+
+    private void StartOrStopStatsFeed()
     {
         if (!Settings.StatsFeed)
         {
@@ -316,8 +321,14 @@ public partial class App : Application
     /// <summary>Shows the overlay if needed and unlocks it for dragging; Pin on the overlay locks it again.</summary>
     public void MoveOverlay()
     {
-        if (!_overlay.IsVisible) ToggleOverlay();
+        ShowOverlayIfHidden();
         _overlay.BeginMove();
+    }
+
+    /// <summary>Shows the overlay if it is hidden; does nothing when it is already visible (it never hides it).</summary>
+    public void ShowOverlayIfHidden()
+    {
+        if (!_overlay.IsVisible) ToggleOverlay();
     }
 
     public void ToggleOverlay()

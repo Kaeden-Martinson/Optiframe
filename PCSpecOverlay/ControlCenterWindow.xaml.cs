@@ -223,7 +223,6 @@ public partial class ControlCenterWindow : Window
             PanelCard.IsChecked = _settings.Layout == Settings.Expanded;
         });
         RefreshPreview();
-        ShowStatsFeedStatus();
     }
 
     /// <summary>The Project Hub switch follows the setting (it can be turned on from outside, e.g. by --stats-feed) and shows why the feed isn't running.</summary>

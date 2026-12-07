@@ -143,7 +143,7 @@ them. It is read-only, only answers requests for this PC, and sends nothing anyw
 switch says so and Optiframe keeps working. While the feed isn't being read, nothing extra is measured.
 
 Starting Optiframe again asks the running copy to act: no switch opens the control center, `--stats-feed` turns
-the feed on, `--show-overlay` shows or hides the overlay like the shortcut. These go through named Windows events
+the feed on, `--show-overlay` shows the overlay (it never hides it). These go through named Windows events
 that a non-elevated program of your own account may set, even when Optiframe runs elevated.
 
 ## Files
