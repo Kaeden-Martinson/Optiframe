@@ -40,19 +40,9 @@ public partial class App : Application
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PCSpecOverlay" + AppIdentity.Suffix);
         if (Installer.HandleCommandLine(e.Args)) { Shutdown(); return; }
 
-        _singleInstance = new Mutex(false, @"Local\PCSpecOverlay.SingleInstance" + AppIdentity.Suffix);
-        bool owned;
-        try { owned = _singleInstance.WaitOne(TimeSpan.FromSeconds(10)); } // a restarting or updating copy may still be closing
-        catch (AbandonedMutexException) { owned = true; } // previous instance crashed
-        if (!owned)
-        {
-            // Already running: launching again asks the running instance to do what the switch says
-            // (no switch: open the control center; --stats-feed; --show-overlay)
-            SharedEvents.Signal(SharedEvents.SwitchEvent(e.Args));
-            _singleInstance = null;
-            Shutdown();
-            return;
-        }
+        _singleInstance = SingleInstance.AcquireOrSignal(e.Args,
+            () => new Mutex(false, SingleInstance.MutexName), SharedEvents.Signal, TimeSpan.FromSeconds(10));
+        if (_singleInstance is null) { Shutdown(); return; } // another copy is running and has been signalled
 
         DispatcherUnhandledException += (_, args) =>
         {
@@ -121,7 +111,7 @@ public partial class App : Application
             Settings.Save();
         }
         ApplyStatsFeed();
-        if (e.Args.Contains("--show-overlay", StringComparer.OrdinalIgnoreCase) ) ShowOverlayIfHidden();
+        if (e.Args.Contains("--show-overlay", StringComparer.OrdinalIgnoreCase)) ShowOverlayIfHidden();
         // Recovery mode and settings restored from the last run are already in the log (Engine), and recovery
         // mode also shows on the Overview banner.
     }
